@@ -8,6 +8,14 @@ const s3 = new S3Client();
 const lambda = new LambdaClient();
 
 /**
+ * Turn a value of the data into text before it enters a markdown written by an admin, whose HTML stays HTML. A `<`
+ * would open a tag, and a quote would close the attribute of the admin's tag that holds the variable. `&` and `>` can
+ * do neither, so the markdown still reads the value's entities and blockquotes, as `mdToHtml` does with `escapeHtml`.
+ */
+const escapeValue = (value: any): string => String(value).replace(/[<"']/g, char => HTML_ENTITIES[char]);
+const HTML_ENTITIES: Record<string, string> = { '<': '&lt;', '"': '&quot;', "'": '&#39;' };
+
+/**
  * A custom class that takes advantage of the `idea_html2pdf` Lambda function to easily manage the creation of PDFs.
  */
 export class HTML2PDF {
@@ -42,8 +50,11 @@ export class HTML2PDF {
     const defaultHelpers: any = {
       get: (context: any, x: string): any => context[x],
       getOrDash: (context: any, x: string): any => (context[x] !== null && context[x] !== undefined ? context[x] : '-'),
+      // the line of an empty value is HTML, which `mdToHTML` keeps as it is even where it shows the value as text
       getOrNewLine: (context: any, x: string): any =>
-        context[x] !== null && context[x] !== undefined ? context[x].toString().trim() : '<br>',
+        context[x] !== null && context[x] !== undefined
+          ? context[x].toString().trim()
+          : new Handlebars.SafeString('<br>'),
       substituteVars: (data: any, str: string): string => {
         if (!str || !data) return str || '';
         str = String(str);
@@ -51,15 +62,20 @@ export class HTML2PDF {
         if (matches)
           matches.forEach(attr => {
             const isDefined = data[attr] !== null && data[attr] !== undefined;
-            str = str.replace(attr, isDefined ? data[attr] : '');
+            const value = isDefined ? escapeValue(data[attr]) : '';
+            // a function, so that `replace` doesn't read a `$&` or `$'` of the value as a pattern
+            str = str.replace(attr, () => value);
           });
         return str;
       },
       isFieldABoolean: (data: any, value: any): boolean => typeof data[value] === 'boolean',
       isFieldANumber: (data: any, value: any): boolean => typeof data[value] === 'number',
       ifEqual: (a: any, b: any, opt: any): any => (a === b ? opt.fn(this) : opt.inverse(this)),
-      mdToHTML: (s: string): Handlebars.SafeString =>
-        typeof s === 'string' ? new Handlebars.SafeString(mdToHtml(s)) : s,
+      // where the markdown is a value typed by a user, `escapeHtml=true` shows its HTML as text
+      mdToHTML: (s: string, options?: Handlebars.HelperOptions): Handlebars.SafeString =>
+        typeof s === 'string'
+          ? new Handlebars.SafeString(mdToHtml(s, { escapeHtml: Boolean(options?.hash?.escapeHtml) }))
+          : s,
       label: (label: Label): any =>
         this.options.language && this.options.languages && label
           ? label[this.options.language] ?? label[this.options.languages.default]
@@ -355,7 +371,7 @@ export const PDF_DEFAULT_TEMPLATE = `
                               <svg height="18" width="18"><path d="M7 5c-1.103 0-2 .897-2 2v10c0 1.103.897 2 2 2h10c1.103 0 2-.897 2-2V7c0-1.103-.897-2-2-2H7zm0 12V7h10l.002 10H7z"/></svg>
                             {{/if}}
                           {{else}}
-                            {{mdToHTML (translate (getOrNewLine _data field.code))}}
+                            {{mdToHTML (translate (getOrNewLine _data field.code)) escapeHtml=true}}
                           {{/if}}
                         </td>
                       {{! complex field }}
