@@ -38,8 +38,8 @@
   },
   "homepage": "https://uatisdeproblem.github.io/IDEA-AWS",
   "dependencies": {
-    "handlebars": "^4.7.8",
-    "idea-toolbox": "^7.3.0"
+    "handlebars": "^4.7.10",
+    "idea-toolbox": "^7.5.3"
   },
   "peerDependencies": {
     "@aws-sdk/client-lambda": "^3.851.0",
